@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:36 +0000
+Subject: [PATCH 1/2] soong_api: Write the data through a file
+
+Holding the JSON and the zip in memory takes too much of it on a computer
+with 16 GB.
+
+This was in the port before the commits were split. Its author is not known.
+
+Change-Id: Ib384b04c2c8cccd47107a44c695690a787679572
+---
+ soong_api/soong_api.go | 73 ++++++++++++++++++++++++++++--------------
+ 1 file changed, 49 insertions(+), 24 deletions(-)
+
+diff --git a/soong_api/soong_api.go b/soong_api/soong_api.go
+index 832db5c32..b89cd919c 100644
+--- a/soong_api/soong_api.go
++++ b/soong_api/soong_api.go
+@@ -21,7 +21,6 @@ import (
+ 	"android/soong/java"
+ 	"android/soong/rust"
+ 	"archive/zip"
+-	"bytes"
+ 	"encoding/json"
+ 	"fmt"
+ 	"io"
+@@ -295,28 +294,6 @@ func (c *soongApiSingleton) cleanupRecord(record *SoongApiModuleRecord) {
+ 
+ // exportRecords serializes the metadata and sets up the build rules for the zip and database.
+ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records []SoongApiModuleRecord) {
+-	jsonData, err := json.MarshalIndent(records, "", "  ")
+-	if err != nil {
+-		ctx.Errorf("Failed to marshal soong api records: %s", err)
+-		return
+-	}
+-
+-	// Create the ZIP content directly in memory.
+-	var zipBuf bytes.Buffer
+-	zipWriter := zip.NewWriter(&zipBuf)
+-
+-	// Create a file entry within the ZIP named "soong_api.json".
+-	f, err := zipWriter.Create("soong_api.json")
+-	if err != nil {
+-		ctx.Errorf("Failed to create zip entry: %s", err)
+-		return
+-	}
+-	if _, err := f.Write(jsonData); err != nil {
+-		ctx.Errorf("Failed to write json to zip: %s", err)
+-		return
+-	}
+-	zipWriter.Close()
+-
+ 	// Use TARGET_PRODUCT (DeviceProduct) to partition the output directory.
+ 	product := "generic" // Fallback for safety
+ 	if ctx.Config().HasDeviceProduct() {
+@@ -326,7 +303,55 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records
+ 	// Output path for soong_api.zip
+ 	// Path: out/soong/soong_api/<product>/soong_api.zip
+ 	zipPath := android.PathForOutput(ctx, "soong_api", product, "soong_api.zip")
+-	WriteContentToFile(zipPath, zipBuf.String())
++	absZip := absolutePath(zipPath.String())
++	dir := filepath.Dir(absZip)
++	if err := os.MkdirAll(dir, 0755); err != nil {
++		ctx.Errorf("Failed to create directory %q: %s", dir, err)
++		return
++	}
++	jsonPath := filepath.Join(dir, "soong_api.json")
++	jf, err := os.Create(jsonPath)
++	if err != nil {
++		ctx.Errorf("Failed to create %q: %s", jsonPath, err)
++		return
++	}
++	if err := json.NewEncoder(jf).Encode(records); err != nil {
++		jf.Close()
++		ctx.Errorf("Failed to write soong api records: %s", err)
++		return
++	}
++	if err := jf.Close(); err != nil {
++		ctx.Errorf("Failed to close %q: %s", jsonPath, err)
++		return
++	}
++	jfIn, err := os.Open(jsonPath)
++	if err != nil {
++		ctx.Errorf("Failed to open %q: %s", jsonPath, err)
++		return
++	}
++	zf, err := os.Create(absZip)
++	if err != nil {
++		jfIn.Close()
++		ctx.Errorf("Failed to create %q: %s", absZip, err)
++		return
++	}
++	zipWriter := zip.NewWriter(zf)
++	entry, err := zipWriter.Create("soong_api.json")
++	if err == nil {
++		_, err = io.Copy(entry, jfIn)
++	}
++	if err == nil {
++		err = zipWriter.Close()
++	}
++	if cerr := zf.Close(); err == nil {
++		err = cerr
++	}
++	jfIn.Close()
++	os.Remove(jsonPath)
++	if err != nil {
++		ctx.Errorf("Failed to create soong api zip: %s", err)
++		return
++	}
+ 
+ 	ctx.DistForGoal("droid", zipPath)
+ 
+-- 
+2.43.0
+

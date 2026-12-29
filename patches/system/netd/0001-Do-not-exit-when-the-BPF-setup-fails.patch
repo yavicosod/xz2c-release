@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ChonDoit <thphantomblog@gmail.com>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 1/2] Do not exit when the BPF setup fails
+
+Networking works without it on kernel 4.9.
+
+Source: https://github.com/TrebleDroid/platform_system_netd/commit/4bf968c8a3d3
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: I44b9d558b84c5976292747f7302328492ee2a6c6
+---
+ server/Controllers.cpp | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/server/Controllers.cpp b/server/Controllers.cpp
+index 8a2c3be3..dd745ecd 100644
+--- a/server/Controllers.cpp
++++ b/server/Controllers.cpp
+@@ -324,7 +324,6 @@ int Controllers::initIptablesRules() {
+ void Controllers::init() {
+     if (initIptablesRules()) {
+         gLog.error("Failed to initialize iptables rules");
+-        exit(1);
+     }
+     Stopwatch s;
+ 
+@@ -335,7 +334,6 @@ void Controllers::init() {
+         // As such simply exit netd.  This may crash loop the system, but by failing
+         // to bootup we will trigger rollback and thus this offers us protection against
+         // a mainline update breaking things.
+-        exit(2);
+     }
+     gLog.info("Enabling bandwidth control: %" PRId64 "us", s.getTimeAndResetUs());
+ 
+-- 
+2.43.0
+

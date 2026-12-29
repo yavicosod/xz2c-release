@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Doze-off <viniciussadxxx@gmail.com>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 02/10] netbpfload: Do not reboot on failure
+
+Kernel 4.9 cannot load every program.
+
+Source: https://github.com/techyminati/fuck-bpf (Connectivity 0014)
+Change-Id: I45b88a30d083ef85a353d679ce01a3922e3b9e5f
+---
+ bpf/loader/netbpfload.31rc | 1 -
+ bpf/loader/netbpfload.33rc | 1 -
+ bpf/loader/netbpfload.35rc | 2 --
+ bpf/loader/netbpfload.rc   | 1 -
+ 4 files changed, 5 deletions(-)
+
+diff --git a/bpf/loader/netbpfload.31rc b/bpf/loader/netbpfload.31rc
+index a350ca6f11..e33bcfd1b1 100644
+--- a/bpf/loader/netbpfload.31rc
++++ b/bpf/loader/netbpfload.31rc
+@@ -11,4 +11,3 @@ service mdnsd_netbpfload /apex/com.android.tethering/bin/netbpfload
+     user system
+     rlimit memlock 1073741824 1073741824
+     oneshot
+-    reboot_on_failure reboot,netbpfload-failed
+diff --git a/bpf/loader/netbpfload.33rc b/bpf/loader/netbpfload.33rc
+index d65460a737..509d00aaef 100644
+--- a/bpf/loader/netbpfload.33rc
++++ b/bpf/loader/netbpfload.33rc
+@@ -18,4 +18,3 @@ service mdnsd_netbpfload /apex/com.android.tethering/bin/netbpfload
+     file /dev/kmsg w
+     rlimit memlock 1073741824 1073741824
+     oneshot
+-    reboot_on_failure reboot,netbpfload-failed
+diff --git a/bpf/loader/netbpfload.35rc b/bpf/loader/netbpfload.35rc
+index 63f43e0467..5cd78b001e 100644
+--- a/bpf/loader/netbpfload.35rc
++++ b/bpf/loader/netbpfload.35rc
+@@ -50,7 +50,6 @@ service bpfloader /apex/com.android.tethering/bin/netbpfload
+     #    from the default (wembley: 64kB) to the maximum (1M) per log buffer.
+     #    Otherwise buffer will overflow before you manage to dump it and you'll get useless logs.
+     #
+-    # 2. comment out 'reboot_on_failure reboot,bpfloader-failed' below
+     # 3. rebuild/reflash/reboot
+     # 4. as the device is booting up capture bpfloader logs via:
+     #    adb logcat -s 'bpfloader:*' 'LibBpfLoader:*' 'NetBpfLoad:*' 'NetBpfLoader:*'
+@@ -66,5 +65,4 @@ service bpfloader /apex/com.android.tethering/bin/netbpfload
+     #    'cannot prove return value is 0 or 1' or 'unsupported / unknown operation / helper',
+     #    'invalid bpf_context access', etc.
+     #
+-    reboot_on_failure reboot,bpfloader-failed
+     override
+diff --git a/bpf/loader/netbpfload.rc b/bpf/loader/netbpfload.rc
+index a937d7e6fe..f983276d95 100644
+--- a/bpf/loader/netbpfload.rc
++++ b/bpf/loader/netbpfload.rc
+@@ -65,5 +65,4 @@ service bpfloader /system/bin/false
+     disabled # started on demand via trigger
+     user root
+     oneshot
+-    reboot_on_failure reboot,netbpfload-missing
+     updatable
+-- 
+2.43.0
+

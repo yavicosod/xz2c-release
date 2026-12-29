@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pierre-Hugues Husson <phh@phh.me>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 1/2] Continue when the vendor programs do not load
+
+Kernel 4.9 cannot load all of them.
+
+Source: https://github.com/TrebleDroid/platform_system_bpf/commit/278a5575065b
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: Ic939e377cf65786add65571449b32cd0f376c56f
+---
+ loader/Loader.cpp | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/loader/Loader.cpp b/loader/Loader.cpp
+index 08c6b6d..cd7f59e 100644
+--- a/loader/Loader.cpp
++++ b/loader/Loader.cpp
+@@ -601,9 +601,7 @@ void vendorBpfLoader() {
+         ALOGE("If this triggers reliably, you're probably missing kernel options or patches.");
+         ALOGE("If this triggers randomly, you might be hitting some memory allocation "
+               "problems or startup script race.");
+-        ALOGE("--- DO NOT EXPECT SYSTEM TO BOOT SUCCESSFULLY ---");
+-        sleep(20);
+-        exit(121);
++        ALOGW("Continuing without vendor BPF programs.");
+     }
+ 
+     const char* args[] = {"/apex/com.android.tethering/bin/netbpfload", "done", NULL};
+-- 
+2.43.0
+

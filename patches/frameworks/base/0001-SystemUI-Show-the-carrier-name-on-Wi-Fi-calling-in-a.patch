@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 21:52:24 +0000
+Subject: [PATCH] SystemUI: Show the carrier name on Wi-Fi calling in airplane
+ mode
+
+A modem that runs the ePDG tunnel itself never reports IWLAN data
+registration, so the name stayed empty.
+
+Assisted-by: LLM
+Change-Id: I77d3651ab3920801856cf3df7c63e2ff02aa420c
+---
+ .../android/keyguard/CarrierTextManager.java  |  6 +++++
+ .../keyguard/CarrierTextManagerTest.java      | 26 +++++++++++++++++++
+ 2 files changed, 32 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/keyguard/CarrierTextManager.java b/packages/SystemUI/src/com/android/keyguard/CarrierTextManager.java
+index b0c0f19714d1..3557b84fd5f6 100644
+--- a/packages/SystemUI/src/com/android/keyguard/CarrierTextManager.java
++++ b/packages/SystemUI/src/com/android/keyguard/CarrierTextManager.java
+@@ -391,6 +391,12 @@ public class CarrierTextManager {
+                         mLogger.logUpdateWfcCheck();
+                         anySimReadyAndInService = true;
+                     }
++                } else if (WirelessUtils.isAirplaneModeOn(mContext)
++                        && mTelephonyManager.createForSubscriptionId(subId)
++                                .isWifiCallingAvailable()) {
++                    // A modem that runs the ePDG tunnel itself does not report IWLAN data
++                    // registration, so ask IMS.
++                    anySimReadyAndInService = true;
+                 }
+                 Trace.endSection();
+             }
+diff --git a/packages/SystemUI/tests/src/com/android/keyguard/CarrierTextManagerTest.java b/packages/SystemUI/tests/src/com/android/keyguard/CarrierTextManagerTest.java
+index f7f6802abd7e..a561fc2af3cb 100644
+--- a/packages/SystemUI/tests/src/com/android/keyguard/CarrierTextManagerTest.java
++++ b/packages/SystemUI/tests/src/com/android/keyguard/CarrierTextManagerTest.java
+@@ -195,6 +195,7 @@ public class CarrierTextManagerTest extends SysuiTestCase {
+                 /* subscriptionIds= */ new int[]{});
+         when(mTelephonyManager.getSupportedModemCount()).thenReturn(3);
+         when(mTelephonyManager.getActiveModemCount()).thenReturn(3);
++        when(mTelephonyManager.createForSubscriptionId(anyInt())).thenReturn(mTelephonyManager);
+ 
+         mCarrierTextManager = new CarrierTextManager.Builder(
+                 mContext,
+@@ -248,6 +249,31 @@ public class CarrierTextManagerTest extends SysuiTestCase {
+         assertEquals(AIRPLANE_MODE_TEXT, captor.getValue().carrierText);
+     }
+ 
++    @Test
++    public void testAirplaneMode_wifiCallingWithoutDataRegistration_showsCarrier() {
++        Settings.Global.putInt(mContext.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 1);
++        reset(mCarrierTextCallback);
++        List<SubscriptionInfo> list = new ArrayList<>();
++        list.add(mTestSubscription);
++        when(mKeyguardUpdateMonitor.getFilteredSubscriptionInfo()).thenReturn(list);
++        when(mKeyguardUpdateMonitor.getSimStateForSlotId(0)).thenReturn(
++                TelephonyManager.SIM_STATE_READY);
++        mKeyguardUpdateMonitor.mServiceStates = new HashMap<>();
++
++        when(mTelephonyManager.isWifiCallingAvailable()).thenReturn(true);
++
++        mCarrierTextManager.updateCarrierText();
++
++        ArgumentCaptor<CarrierTextManager.CarrierTextCallbackInfo> captor =
++                ArgumentCaptor.forClass(
++                        CarrierTextManager.CarrierTextCallbackInfo.class);
++
++        FakeExecutor.exhaustExecutors(mMainExecutor, mBgExecutor);
++        verify(mCarrierTextCallback).updateCarrierInfo(captor.capture());
++        assertFalse(captor.getValue().airplaneMode);
++        assertEquals(TEST_CARRIER, captor.getValue().carrierText);
++    }
++
+     /** regression test for b/281706473, caused by sending NULL plmn / spn to the logger */
+     @Test
+     public void testAirplaneMode_noSim_nullPlmn_nullSpn_doesNotCrash_flagEnabled() {
+-- 
+2.43.0
+

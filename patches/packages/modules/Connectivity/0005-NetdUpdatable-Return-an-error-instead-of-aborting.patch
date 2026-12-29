@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alberto Ponces <ponces26@gmail.com>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 05/10] NetdUpdatable: Return an error instead of aborting
+
+netd decides how to go on.
+
+Source: https://github.com/TrebleDroid/platform_packages_modules_Connectivity/commit/18e503a387a0
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: Ifffdb438b93fc81b1102b7d57cea36a1bacf0edc
+---
+ bpf/netd/NetdUpdatable.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/bpf/netd/NetdUpdatable.cpp b/bpf/netd/NetdUpdatable.cpp
+index 8b2b4dccbb..928599885e 100644
+--- a/bpf/netd/NetdUpdatable.cpp
++++ b/bpf/netd/NetdUpdatable.cpp
+@@ -32,7 +32,8 @@ int libnetd_updatable_init(const char* cg2_path) {
+     android::base::Result<void> ret = sBpfHandler.init(cg2_path);
+     if (!ret.ok()) {
+         LOG(ERROR) << __func__ << ": Failed: " << ret.error().message();
+-        abort();
++        const int code = ret.error().code();
++        return code ? code : -EINVAL;
+     }
+     return 0;
+ }
+-- 
+2.43.0
+

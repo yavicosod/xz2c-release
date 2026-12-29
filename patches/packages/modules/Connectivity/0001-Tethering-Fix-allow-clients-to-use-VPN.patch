@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ido Ben-Hur <idoybh2@gmail.com>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 01/10] Tethering: Fix allow clients to use VPN
+
+Look for a new upstream when a VPN connects.
+
+Source: https://github.com/crdroidandroid/android_packages_modules_Connectivity/commit/2d41d0225e91
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: I4567d2d86079eb52835488c8bfd093c623580928
+---
+ .../networkstack/tethering/Tethering.java     | 20 +++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/Tethering/src/com/android/networkstack/tethering/Tethering.java b/Tethering/src/com/android/networkstack/tethering/Tethering.java
+index 71142438bc..54ff642489 100644
+--- a/Tethering/src/com/android/networkstack/tethering/Tethering.java
++++ b/Tethering/src/com/android/networkstack/tethering/Tethering.java
+@@ -104,7 +104,9 @@ import android.net.IpPrefix;
+ import android.net.LinkAddress;
+ import android.net.LinkProperties;
+ import android.net.Network;
++import android.net.NetworkCapabilities;
+ import android.net.NetworkInfo;
++import android.net.NetworkRequest;
+ import android.net.TetherStatesParcel;
+ import android.net.TetheredClient;
+ import android.net.TetheringCallbackStartedParcel;
+@@ -519,6 +521,24 @@ public class Tethering {
+         };
+         mContext.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(
+                 TETHERING_ALLOW_VPN_UPSTREAMS), false, vpnSettingObserver);
++
++        final NetworkRequest networkRequest = new NetworkRequest.Builder()
++                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
++                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
++                .build();
++        final ConnectivityManager.NetworkCallback vpnConnectionObserver =
++                new ConnectivityManager.NetworkCallback() {
++            @Override
++            public void onCapabilitiesChanged(Network network,
++                    NetworkCapabilities networkCapabilities) {
++                super.onCapabilitiesChanged(network, networkCapabilities);
++                // Reconsider tethering upstream
++                mTetherMainSM.sendMessage(TetherMainSM.CMD_UPSTREAM_CHANGED);
++            }
++        };
++        final ConnectivityManager connMgr = (ConnectivityManager) mContext.getSystemService(
++                Context.CONNECTIVITY_SERVICE);
++        connMgr.registerNetworkCallback(networkRequest, vpnConnectionObserver);
+     }
+ 
+     private class TetheringThreadExecutor implements Executor {
+-- 
+2.43.0
+

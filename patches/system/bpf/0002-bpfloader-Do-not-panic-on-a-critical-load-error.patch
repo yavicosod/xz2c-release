@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pierre-Hugues Husson <phh@phh.me>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 2/2] bpfloader: Do not panic on a critical load error
+
+Log it and go on, also when the vendor directory cannot be created.
+
+Source: https://github.com/TrebleDroid/platform_system_bpf/commit/b219555d0886
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: I314f21322167a11403a001fefc44187a545d82ff
+---
+ loader/bpfloader.rs | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/loader/bpfloader.rs b/loader/bpfloader.rs
+index f23d882..33962df 100644
+--- a/loader/bpfloader.rs
++++ b/loader/bpfloader.rs
+@@ -733,7 +733,7 @@ fn load_libbpf_progs() {
+     for file_desc in file_vec {
+         if let Err(e) = libbpf_worker(&file_desc) {
+             if file_desc.critical {
+-                panic!("Error when loading {0}: {e}", file_desc.filename);
++                error!("Critical BPF load error, continuing: {0}: {e}", file_desc.filename);
+             } else {
+                 error!("Error when loading {0}: {e}", file_desc.filename);
+             }
+@@ -762,8 +762,8 @@ fn main() {
+     info!("Loading legacy BPF progs");
+ 
+     if let Err(e) = create_dir(Path::new("/sys/fs/bpf/vendor")) {
+-        panic!("Error during mkdir /sys/fs/bpf/vendor: {e}");
+-    };
++        error!("Error during mkdir /sys/fs/bpf/vendor: {e}");
++    }
+ 
+     // SAFETY: Linking in the existing legacy vendor bpfloader functionality.
+     // The following bindgen function can abort() or exit() on failure,
+-- 
+2.43.0
+

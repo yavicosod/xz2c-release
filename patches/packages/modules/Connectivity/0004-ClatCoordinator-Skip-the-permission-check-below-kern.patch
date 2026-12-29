@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aryan Sinha <techyminati@outlook.com>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 04/10] ClatCoordinator: Skip the permission check below kernel
+ 5.10
+
+The files it checks do not exist there.
+
+Source: https://github.com/techyminati/fuck-bpf (Connectivity 0009)
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: I925d467499881d1d8eb5cf6847b67db6a498ec15
+---
+ .../jni/com_android_server_connectivity_ClatCoordinator.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+index 70991ebad3..97be231443 100644
+--- a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
++++ b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+@@ -113,6 +113,12 @@ static void verifyClatPerms() {
+     // Clat BPF was only mainlined during T.
+     if (!modules::sdklevel::IsAtLeastT()) return;
+ 
++    // Legacy kernels lack the bpffs selinux genfscon support from ~5.10.
++    if (!bpf::isAtLeastKernelVersion(5, 10, 0)) {
++        ALOGW("Kernel < 5.10 detected, skipping CLAT perms for legacy kernel.");
++        return;
++    }
++
+     V("/sys/fs/bpf", S_IFDIR|S_ISVTX|0777, ROOT, ROOT, "fs_bpf", DIR);
+ 
+     V("/sys/fs/bpf/net_shared", S_IFDIR|01777, ROOT, ROOT, "fs_bpf_net_shared", DIR);
+-- 
+2.43.0
+

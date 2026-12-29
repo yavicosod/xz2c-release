@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 21:52:25 +0000
+Subject: [PATCH] Create the retrofit super layout in recovery when there is
+ none
+
+A phone that still has static partitions has no super metadata, and the
+sideload failed with kInstallDeviceOpenError. Only the target slot is
+described, so the source slot stays bootable.
+
+Assisted-by: LLM
+Change-Id: Ia6cdb56fb9f50d3f6c722298f4302a1c2bb6d34a
+---
+ aosp/dynamic_partition_control_android.cc | 42 ++++++++++++++++++++++-
+ 1 file changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/aosp/dynamic_partition_control_android.cc b/aosp/dynamic_partition_control_android.cc
+index 9453668c..f8e1e8cc 100644
+--- a/aosp/dynamic_partition_control_android.cc
++++ b/aosp/dynamic_partition_control_android.cc
+@@ -57,9 +57,11 @@
+ using android::base::GetBoolProperty;
+ using android::base::GetProperty;
+ using android::base::Join;
++using android::base::Split;
+ using android::base::StringPrintf;
+ using android::dm::DeviceMapper;
+ using android::dm::DmDeviceState;
++using android::fs_mgr::BlockDeviceInfo;
+ using android::fs_mgr::CreateLogicalPartition;
+ using android::fs_mgr::CreateLogicalPartitionParams;
+ using android::fs_mgr::DestroyLogicalPartition;
+@@ -389,6 +391,35 @@ DynamicPartitionControlAndroid::LoadMetadataBuilder(
+   return builder;
+ }
+ 
++// Creates an empty super layout for |target_slot| from the physical partitions
++// listed in ro.boot.super_block_devices (the super device first). Needed for the
++// first sideload over a build with static partitions: the source slot has no
++// super metadata to start from. Only the target slot is described, so the source
++// slot stays bootable.
++static std::unique_ptr<MetadataBuilder> CreateRetrofitMetadataBuilder(
++    uint32_t target_slot) {
++  const std::string devices = GetProperty("ro.boot.super_block_devices", "");
++  if (devices.empty()) {
++    return nullptr;
++  }
++  const std::string suffix = SlotSuffixForSlotNumber(target_slot);
++  std::vector<BlockDeviceInfo> infos;
++  for (const auto& name : Split(devices, ",")) {
++    BlockDeviceInfo info;
++    if (!PartitionOpener().GetInfo(name + suffix, &info)) {
++      LOG(ERROR) << "Cannot get block device info of " << name + suffix;
++      return nullptr;
++    }
++    // GetInfo() may name the device after its resolved path.
++    info.partition_name = name + suffix;
++    LOG(INFO) << "Super block device " << info.partition_name << ": "
++              << info.size << " bytes";
++    infos.push_back(info);
++  }
++  // Same metadata size and slot count as build_super_image.py.
++  return MetadataBuilder::New(infos, infos[0].partition_name, 65536, 2);
++}
++
+ std::unique_ptr<MetadataBuilder>
+ DynamicPartitionControlAndroid::LoadMetadataBuilder(
+     const std::string& super_device,
+@@ -400,6 +431,13 @@ DynamicPartitionControlAndroid::LoadMetadataBuilder(
+                                                source_slot,
+                                                target_slot,
+                                                always_keep_source_slot);
++  if (builder == nullptr && IsRecovery() &&
++      GetDynamicPartitionsFeatureFlag().IsRetrofit()) {
++    LOG(WARNING) << "No super metadata in " << super_device
++                 << ", creating a new layout for slot "
++                 << BootControlInterface::SlotName(target_slot);
++    builder = CreateRetrofitMetadataBuilder(target_slot);
++  }
+   if (builder == nullptr) {
+     LOG(WARNING) << "No metadata slot "
+                  << BootControlInterface::SlotName(source_slot) << " in "
+@@ -1264,7 +1302,9 @@ bool DynamicPartitionControlAndroid::IsSuperBlockDevice(
+   std::string source_device =
+       device_dir.Append(GetSuperPartitionName(current_slot)).value();
+   auto source_metadata = LoadMetadataBuilder(source_device, current_slot);
+-  return source_metadata->HasBlockDevice(partition_name_suffix);
++  // The current slot has no super when it still uses static partitions.
++  return source_metadata != nullptr &&
++         source_metadata->HasBlockDevice(partition_name_suffix);
+ }
+ 
+ DynamicPartitionControlAndroid::DynamicPartitionDeviceStatus
+-- 
+2.43.0
+

@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 09/10] Guard the BPF dump and interface helpers against
+ missing maps
+
+This was in the port before the commits were split. Its author is not known.
+
+Change-Id: I49b2a18ac97b32cb5b38f2aeccb762ba26e8fb0f
+---
+ .../src/com/android/server/net/BpfInterfaceMapHelper.java    | 5 +++++
+ staticlibs/device/com/android/net/module/util/BpfDump.java   | 4 ++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/service-t/src/com/android/server/net/BpfInterfaceMapHelper.java b/service-t/src/com/android/server/net/BpfInterfaceMapHelper.java
+index d569b78d15..f4acecc2c2 100644
+--- a/service-t/src/com/android/server/net/BpfInterfaceMapHelper.java
++++ b/service-t/src/com/android/server/net/BpfInterfaceMapHelper.java
+@@ -67,6 +67,7 @@ public class BpfInterfaceMapHelper {
+ 
+     /** get interface name by interface index from bpf map */
+     public String getIfNameByIndex(final int index) {
++        if (mIndexToIfaceBpfMap == null) return null;
+         try {
+             final InterfaceMapValue value = mIndexToIfaceBpfMap.getValue(new S32(index));
+             if (value == null) {
+@@ -86,6 +87,10 @@ public class BpfInterfaceMapHelper {
+      * @param pw print writer
+      */
+     public void dump(final IndentingPrintWriter pw) {
++        if (mIndexToIfaceBpfMap == null) {
++            pw.println("IfaceIndexNameMap unavailable");
++            return;
++        }
+         pw.println("BPF map status:");
+         pw.increaseIndent();
+         BpfDump.dumpMapStatus(mIndexToIfaceBpfMap, pw, "IfaceIndexNameMap",
+diff --git a/staticlibs/device/com/android/net/module/util/BpfDump.java b/staticlibs/device/com/android/net/module/util/BpfDump.java
+index d79f52e016..a28a016f1f 100644
+--- a/staticlibs/device/com/android/net/module/util/BpfDump.java
++++ b/staticlibs/device/com/android/net/module/util/BpfDump.java
+@@ -118,6 +118,10 @@ public class BpfDump {
+         if (!header.isEmpty()) {
+             pw.println("  " + header);
+         }
++        if (map == null) {
++            pw.println("  BPF map is null");
++            return;
++        }
+         try {
+             map.forEach((key, value) -> {
+                 // Value could be null if there is a concurrent entry deletion.
+-- 
+2.43.0
+

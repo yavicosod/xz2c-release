@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH] libqti-perfd-client: Keep the memory clock up during
+ fingerprint use
+
+The fingerprint HAL asks the perf daemon for it, but this library is only a
+stub. Without it, unlocking is slow.
+
+This was in the port before the commits were split. Its author is not known.
+
+Change-Id: I9b53de9d411b8866a79a9930014405c4e6d32c1c
+---
+ libqti-perfd-client/client.c | 93 +++++++++++++++++++++++++++++++++---
+ 1 file changed, 87 insertions(+), 6 deletions(-)
+
+diff --git a/libqti-perfd-client/client.c b/libqti-perfd-client/client.c
+index 6bc7630..98a5296 100644
+--- a/libqti-perfd-client/client.c
++++ b/libqti-perfd-client/client.c
+@@ -4,35 +4,116 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
++// Xperia XZ2 Compact (apollo) fingerprint speed fix, see OPTIMIZATIONS.md.
++//
++// Sony's fingerprint HAL calls perf_lock_acq() before every image capture because the
++// capture runs inside TrustZone and the kernel's bus governors do not see that work.
++// LineageOS ships this library as stubs, so DDR and LLCC stay at their minimums and
++// the capture takes about 400 ms instead of about 140 ms.
++// While a lock is held in the fingerprint HAL, one thread on the little cores writes
++// through a 16 MB buffer; the kernel's bw_hwmon then raises DDR and LLCC by itself.
++// In every other process the library behaves exactly like the LineageOS stub.
++
++#define _GNU_SOURCE
++
++#include <pthread.h>
++#include <sched.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <time.h>
++
++#define STUB_HANDLE 233
++#define BUF_SIZE (16UL << 20)    // well past the 2 MB L3, so every pass reaches DDR
++#define LINGER_NS 400000000L     // keep going this long after release
++#define MAX_HOLD_NS 3000000000L  // stop by ourselves if the HAL never releases
++
++static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++static int64_t deadline_ns;
++static int running;
++
++static int64_t now_ns(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
++}
++
++static void* traffic(void* arg) {
++    (void)arg;
++    cpu_set_t little;
++    CPU_ZERO(&little);
++    for (int i = 0; i < 4; i++) CPU_SET(i, &little);  // cpu0-3
++    sched_setaffinity(0, sizeof(little), &little);
++    char* buf = mmap(NULL, BUF_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    for (int v = 1;; v++) {
++        if (buf != MAP_FAILED) memset(buf, v, BUF_SIZE);
++        pthread_mutex_lock(&lock);
++        int done = buf == MAP_FAILED || now_ns() >= deadline_ns;
++        if (done) running = 0;
++        pthread_mutex_unlock(&lock);
++        if (done) break;
++    }
++    if (buf != MAP_FAILED) munmap(buf, BUF_SIZE);
++    return NULL;
++}
++
++static int in_fingerprint_hal(void) {
++    static int cached = -1;
++    if (cached < 0) {
++        const char* name = getprogname();
++        cached = name && strstr(name, "fpc_fingerprint") != NULL;
++    }
++    return cached;
++}
++
+ void perf_event(int arg1, char* arg2, int arg3, int* arg4) {}
+ 
+ int perf_get_feedback(int arg1, char* arg2) {
+-    return 233;
++    return STUB_HANDLE;
+ }
+ 
+ int perf_get_feedback_extn(int arg1, char* arg2, unsigned int arg3, char* arg4) {
+-    return 233;
++    return STUB_HANDLE;
+ }
+ 
+ void perf_hint(int arg1, char* arg2, int arg3, int arg4) {}
+ 
+ int perf_hint_renew(int arg1, int arg2, const char* arg3, int arg4, int arg5, int arg6,
+                     int arg7[]) {
+-    return 233;
++    return STUB_HANDLE;
+ }
+ 
+ int perf_lock_acq(int handle, int duration, int list[], int numArgs) {
+-    return handle ?: 233;
++    (void)duration;
++    (void)list;
++    (void)numArgs;
++    if (!in_fingerprint_hal()) return handle ? handle : STUB_HANDLE;
++    pthread_mutex_lock(&lock);
++    deadline_ns = now_ns() + MAX_HOLD_NS;
++    if (!running) {
++        pthread_t t;
++        if (pthread_create(&t, NULL, traffic, NULL) == 0) {
++            pthread_detach(t);
++            running = 1;
++        }
++    }
++    pthread_mutex_unlock(&lock);
++    return STUB_HANDLE;
+ }
+ 
+ void perf_lock_cmd(int arg1) {}
+ 
+ int perf_lock_rel(int handle) {
+-    return handle ?: 233;
++    if (!in_fingerprint_hal()) return handle ? handle : STUB_HANDLE;
++    pthread_mutex_lock(&lock);
++    deadline_ns = now_ns() + LINGER_NS;
++    pthread_mutex_unlock(&lock);
++    return 0;
+ }
+ 
+ int perf_lock_use_profile(int handle, int profile) {
+-    return handle ?: 233;
++    return handle ? handle : STUB_HANDLE;
+ }
+ 
+ void perf_wait_get_prop(char* arg1, char* arg2) {}
+-- 
+2.43.0
+

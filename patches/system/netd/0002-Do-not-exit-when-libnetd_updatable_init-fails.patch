@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pierre-Hugues Husson <phh@phh.me>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 2/2] Do not exit when libnetd_updatable_init fails
+
+Networking works without it on kernel 4.9.
+
+Source: https://github.com/TrebleDroid/platform_system_netd/commit/3ab83891fbdc
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: I99672c0b4915f192b4665176fcdd4c1a6fdd6d75
+---
+ server/main.cpp | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/server/main.cpp b/server/main.cpp
+index be9a1d03..3cc8b817 100644
+--- a/server/main.cpp
++++ b/server/main.cpp
+@@ -146,8 +146,7 @@ int main(const int argc, const char* argv[]) {
+     }
+ 
+     if (libnetd_updatable_init(cg2_path.c_str())) {
+-        ALOGE("libnetd_updatable_init failed");
+-        exit(1);
++        ALOGE("libnetd_updatable_init failed (continuing)");
+     }
+     gLog.info("libnetd_updatable_init success");
+ 
+-- 
+2.43.0
+

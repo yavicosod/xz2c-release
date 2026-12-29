@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH] Do not abort when ADnsHelper_init fails
+
+It needs BPF maps that kernel 4.9 may not have.
+
+The idea comes from Pierre-Hugues Husson's patch below, which changes
+another abort. The author of this version is not known.
+
+Source: https://github.com/TrebleDroid/platform_packages_modules_DnsResolver/commit/0581fc9cb079
+Change-Id: I36cbe5c91272596597fb1ff9b7f1741fd29884fb
+---
+ DnsProxyListener.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/DnsProxyListener.cpp b/DnsProxyListener.cpp
+index f55d2c5d..4c993981 100644
+--- a/DnsProxyListener.cpp
++++ b/DnsProxyListener.cpp
+@@ -717,7 +717,7 @@ DnsProxyListener::DnsProxyListener() : FrameworkListener(SOCKET_NAME) {
+     mGetDnsNetIdCommand = std::make_unique<GetDnsNetIdCommand>();
+     registerCmd(mGetDnsNetIdCommand.get());
+ 
+-    if (ADnsHelper_init()) abort();
++    if (ADnsHelper_init()) LOG(WARNING) << "ADnsHelper_init failed, continuing without BPF";
+ }
+ 
+ void DnsProxyListener::Handler::spawn() {
+-- 
+2.43.0
+

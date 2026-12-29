@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 07/10] BpfMap: Probe the kernel for batch lookup
+
+ro.bpf.kver_override makes kernel 4.9 look like 5.10, so the version check
+passed and every per-app data usage read failed. Ask the kernel instead.
+
+Assisted-by: LLM
+Change-Id: I9a7c2dec709a50ea8110805116292548ed047f5e
+---
+ bpf/headers/include/bpf/BpfMap.h | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/bpf/headers/include/bpf/BpfMap.h b/bpf/headers/include/bpf/BpfMap.h
+index 00a6e762d4..b8f5772b92 100644
+--- a/bpf/headers/include/bpf/BpfMap.h
++++ b/bpf/headers/include/bpf/BpfMap.h
+@@ -179,6 +179,17 @@ class BpfMapRO {
+                                     "decr batch req");
+     static_assert(BATCHSIZE * sizeof(Key) + BATCHSIZE * sizeof(Value) <= 16384);
+ 
++    // The kernel version can be overridden (ro.bpf.kver_override), so ask the kernel itself:
++    // it fails with EBADF for the invalid fd if it knows the command, with EINVAL if not.
++    static bool isBatchLookupSupported() {
++        static const bool supported = [] {
++            uint32_t count = 0;
++            return isAtLeastKernelVersion(5, 10) &&
++                   batchLookup(unique_fd(), NULL, NULL, NULL, NULL, &count) && errno == EBADF;
++        }();
++        return supported;
++    }
++
+     Result<void> doBulkLookupAndMaybeDelete(bool del, const function<void(const Key &, const Value &)> &f) const {
+         union { Key k; uint32_t nr; } batch;
+         bool first = true;
+@@ -233,7 +244,7 @@ class BpfMapRO {
+     // Does not allow early termination (via f erroring out) - may be implemented with bulk api
+     Result<void> forAll(const function<void(const Key &)> &f) const {
+         // No kernel bpfmap bulk lookup api which doesn't return both keys & values.
+-        if (isAtLeastKernelVersion(5, 10)) return doBulkLookupAndMaybeDelete(/*delete*/ false,
++        if (isBatchLookupSupported()) return doBulkLookupAndMaybeDelete(/*delete*/ false,
+             [&f](const Key &key, const Value &) {
+                 f(key);
+             }
+@@ -263,7 +274,7 @@ class BpfMapRO {
+ 
+     // Does not allow early termination (via f erroring out) - maybe implemented with bulk api
+     Result<void> forAll(const function<void(const Key &, const Value &)> &f) const {
+-        if (isAtLeastKernelVersion(5, 10)) return doBulkLookupAndMaybeDelete(/*delete*/ false, f);
++        if (isBatchLookupSupported()) return doBulkLookupAndMaybeDelete(/*delete*/ false, f);
+         return iterate(
+             [&f](const Key &key, const Value &value) -> Result<void> {
+                 f(key, value);
+@@ -405,6 +416,7 @@ class BpfMap : public BpfMapRW<Key, Value> {
+   protected:
+     using BpfMapRW<Key, Value>::mMapFd;
+     using BpfMapRW<Key, Value>::doBulkLookupAndMaybeDelete;
++    using BpfMapRW<Key, Value>::isBatchLookupSupported;
+ 
+   public:
+     using BpfMapRW<Key, Value>::BpfMapRW;
+@@ -462,7 +474,7 @@ class BpfMap : public BpfMapRW<Key, Value> {
+ 
+     // Does not allow early termination (via f erroring out) - maybe implemented with bulk api
+     Result<void> consume(const std::function<void(const Key&, const Value&)>& f) {
+-        if (isAtLeastKernelVersion(5, 10)) return doBulkLookupAndMaybeDelete(/*delete*/true, f);
++        if (isBatchLookupSupported()) return doBulkLookupAndMaybeDelete(/*delete*/true, f);
+         Result<Key> curKey = getFirstKey();
+         while (curKey.ok()) {
+             const Result<Key> &nextKey = getNextKey(curKey.value());
+-- 
+2.43.0
+

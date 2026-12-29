@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yumi Yukimura <me.cafebabe@gmail.com>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 3/3] libprocessgroup: Continue when a cgroup cannot be set up
+
+Old kernels lack some controllers.
+
+Source: https://github.com/LineageOS/android_system_core/commit/c26e5a6ac480
+[xz2c: adapted to Android 17, not identical to the source]
+
+Change-Id: I69528aba92f321874983f6f47bf07c755424fbb9
+---
+ libprocessgroup/setup/cgroup_map_write.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/libprocessgroup/setup/cgroup_map_write.cpp b/libprocessgroup/setup/cgroup_map_write.cpp
+index 0b26e9568..7bf5febd4 100644
+--- a/libprocessgroup/setup/cgroup_map_write.cpp
++++ b/libprocessgroup/setup/cgroup_map_write.cpp
+@@ -290,8 +290,8 @@ bool CgroupSetup() {
+         }
+ 
+         if (!SetupCgroup(descriptor)) {
+-            LOG(ERROR) << "Failed to setup " << name << " cgroup";
+-            return false;
++            // Proceed with the next cgroup on legacy kernels where some controllers may be missing.
++            LOG(WARNING) << "Failed to setup " << name << " cgroup";
+         }
+     }
+ 
+-- 
+2.43.0
+

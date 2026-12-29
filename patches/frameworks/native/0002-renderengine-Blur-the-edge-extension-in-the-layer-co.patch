@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Fri, 25 Dec 2026 22:33:27 +0000
+Subject: [PATCH 2/2] renderengine: Blur the edge extension in the layer color
+ space
+
+The blur reads the image 49 times per pixel. With a Display P3 output
+and an sRGB layer, every read was converted. Page changes in Settings
+dropped 5 of 30 frames. Convert the result once instead.
+
+Assisted-by: LLM
+Change-Id: Ib272b03db598b2af4d74874de55ad6a146be5f82
+---
+ libs/renderengine/skia/SkiaRenderEngine.cpp | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index c4b5c1f629..7afb7dde43 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -636,8 +636,13 @@ sk_sp<SkShader> SkiaRenderEngine::createRuntimeEffectShader(
+         // extension is required
+         const auto& edgeExtensionEffect = parameters.layer.edgeExtensionEffect;
+         if (edgeExtensionEffect.hasEffect()) {
+-            shader = mEdgeExtensionShaderFactory.createSkShader(shader, parameters.layer,
+-                                                                parameters.imageBounds);
++            // The blur samples the image many times per pixel. Run it in the color space of the
++            // layer, so that the result is converted once and not every sample.
++            shader = mEdgeExtensionShaderFactory
++                             .createSkShader(shader, parameters.layer, parameters.imageBounds)
++                             ->makeWithWorkingColorSpace(
++                                     toSkColorSpace(parameters.layer.sourceDataspace,
++                                                    parameters.colorSpaceOptions));
+         }
+     }
+ 
+-- 
+2.43.0
+

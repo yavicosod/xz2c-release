@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 21:52:25 +0000
+Subject: [PATCH 1/2] Show the Wi-Fi calling name without IWLAN data
+ registration
+
+A modem that runs the ePDG tunnel itself reports only the cellular
+state, which is power off in airplane mode.
+
+Assisted-by: LLM
+Change-Id: Ia117b86b0aa4af724ee215d555f4f5abdef66d84
+---
+ .../android/internal/telephony/ServiceStateTracker.java    | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/ServiceStateTracker.java b/src/java/com/android/internal/telephony/ServiceStateTracker.java
+index 0d2bdeccfa..9cf3a5da21 100644
+--- a/src/java/com/android/internal/telephony/ServiceStateTracker.java
++++ b/src/java/com/android/internal/telephony/ServiceStateTracker.java
+@@ -2240,10 +2240,9 @@ public class ServiceStateTracker extends Handler {
+         log("updateCarrierDisplayName: isWifiCallingEnabled=" + isWifiCallingEnabled
+                         + " combinedRegState=" + ServiceState.rilServiceStateToString(
+                                 combinedRegState) + " " + mSS);
+-        if (isWifiCallingEnabled
+-                && mPhone.isImsRegistered()
+-                && (combinedRegState == ServiceState.STATE_IN_SERVICE
+-                && mSS.getDataNetworkType() == TelephonyManager.NETWORK_TYPE_IWLAN)) {
++        if (isWifiCallingEnabled && mPhone.isImsRegistered()) {
++            // Do not require IWLAN data: a modem that runs the ePDG tunnel itself reports only the
++            // cellular state, which is LTE, or power off in airplane mode.
+             // In Wi-Fi Calling mode (connected to WiFi and WFC enabled),
+             // show SPN or PLMN + WiFi Calling
+             //
+-- 
+2.43.0
+

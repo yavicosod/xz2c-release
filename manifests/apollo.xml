@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Device repositories for the Sony Xperia XZ2 Compact. Copy to .repo/local_manifests/ -->
+<manifest>
+  <remote name="xz2c" fetch="https://github.com/yavicosod" revision="lineage-24.0-xz2c" />
+
+  <project path="device/sony/apollo" name="android_device_sony_apollo" remote="xz2c" />
+  <project path="device/sony/tama-common" name="android_device_sony_tama-common" remote="xz2c" />
+  <project path="kernel/sony/sdm845" name="android_kernel_sony_sdm845" remote="xz2c" clone-depth="1" />
+  <project path="vendor/sony/apollo" name="proprietary_vendor_sony_apollo" remote="xz2c" clone-depth="1" />
+  <project path="vendor/sony/tama-common" name="proprietary_vendor_sony_tama-common" remote="xz2c" clone-depth="1" />
+
+  <project path="hardware/sony/SonyOpenTelephony" name="LineageOS/android_hardware_sony_SonyOpenTelephony" remote="github" revision="lineage-24.0" />
+  <project path="hardware/qcom-caf/sdm845/audio" name="LineageOS/android_hardware_qcom_audio" remote="github" revision="lineage-23.2-caf-sdm845" />
+  <project path="hardware/qcom-caf/sdm845/display" name="LineageOS/android_hardware_qcom_display" remote="github" revision="lineage-23.2-caf-sdm845" />
+  <project path="hardware/qcom-caf/sdm845/media" name="LineageOS/android_hardware_qcom_media" remote="github" revision="lineage-23.2-caf-sdm845" />
+  <extend-project name="LineageOS/android_hardware_qcom-caf_common" path="hardware/qcom-caf/common">
+    <linkfile src="os_pickup_qssi.bp" dest="hardware/qcom-caf/sdm845/Android.bp" />
+  </extend-project>
+</manifest>

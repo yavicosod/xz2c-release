@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 21:52:25 +0000
+Subject: [PATCH 2/2] Stay in service on Wi-Fi calling without IWLAN data
+ registration
+
+The dialer otherwise refuses the call in airplane mode.
+
+Assisted-by: LLM
+Change-Id: I2170d010420eb5e2600ca72459965af08e2f92ae
+---
+ .../android/internal/telephony/GsmCdmaPhone.java    | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/GsmCdmaPhone.java b/src/java/com/android/internal/telephony/GsmCdmaPhone.java
+index ef655d72bc..7550ef0383 100644
+--- a/src/java/com/android/internal/telephony/GsmCdmaPhone.java
++++ b/src/java/com/android/internal/telephony/GsmCdmaPhone.java
+@@ -636,7 +636,9 @@ public class GsmCdmaPhone extends Phone {
+     public ServiceState getServiceState() {
+         ServiceState baseSs = mSST != null ? mSST.getServiceState() : new ServiceState();
+         ServiceState imsSs = mImsPhone != null ? mImsPhone.getServiceState() : new ServiceState();
+-        return mergeVoiceServiceStates(baseSs, imsSs, mTelecomVoiceServiceStateOverride);
++        boolean isWifiCalling = mImsPhone != null && mImsPhone.isWifiCallingEnabled();
++        return mergeVoiceServiceStates(baseSs, imsSs, mTelecomVoiceServiceStateOverride,
++                isWifiCalling);
+     }
+ 
+     @Override
+@@ -1004,7 +1006,8 @@ public class GsmCdmaPhone extends Phone {
+      * </ul>
+      */
+     private static ServiceState mergeVoiceServiceStates(
+-            ServiceState baseSs, ServiceState imsSs, @ServiceState.RegState int telecomSs) {
++            ServiceState baseSs, ServiceState imsSs, @ServiceState.RegState int telecomSs,
++            boolean isWifiCalling) {
+         if (baseSs.getState() == ServiceState.STATE_IN_SERVICE) {
+             // No need to merge states if the baseSs is IN_SERVICE.
+             return baseSs;
+@@ -1021,8 +1024,10 @@ public class GsmCdmaPhone extends Phone {
+         } else if (imsSs.getState() == ServiceState.STATE_IN_SERVICE) {
+             // Voice override for IMS case. In this case, voice registration is OUT_OF_SERVICE, but
+             // IMS is available, so use data registration state as a basis for determining
+-            // whether or not the physical link is available.
+-            finalVoiceSs = baseSs.getDataRegistrationState();
++            // whether or not the physical link is available. With Wi-Fi calling the link is Wi-Fi:
++            // a modem that runs the ePDG tunnel itself does not report IWLAN data registration.
++            finalVoiceSs = isWifiCalling ? ServiceState.STATE_IN_SERVICE
++                    : baseSs.getDataRegistrationState();
+         }
+         if (finalVoiceSs != ServiceState.STATE_IN_SERVICE) {
+             // None of the additional sources provide a usable route, and they only use IN/OUT.
+-- 
+2.43.0
+

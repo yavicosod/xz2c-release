@@ -1,0 +1,331 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:22 +0000
+Subject: [PATCH 08/10] BpfHandler: Continue when a program does not attach
+
+Turn the aborts into warnings, so that Wi-Fi and mobile data work without
+the programs kernel 4.9 cannot load.
+
+The idea comes from the patches of Pierre-Hugues Husson, Michael Bestas and
+Aryan Sinha in the set below. The author of this version is not known.
+
+Source: https://github.com/techyminati/fuck-bpf (Connectivity 0001, 0010)
+Change-Id: I55c8f114c291956f91ec14c55db2ab83712e48a5
+---
+ bpf/netd/BpfHandler.cpp | 184 +++++++++++++++++++++-------------------
+ 1 file changed, 96 insertions(+), 88 deletions(-)
+
+diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
+index 9b57548b54..a70143c98d 100644
+--- a/bpf/netd/BpfHandler.cpp
++++ b/bpf/netd/BpfHandler.cpp
+@@ -92,20 +92,20 @@ static void getsockoptTest() {
+     if (!isAtLeastKernelVersion(5, 10)) return;
+ 
+     base::unique_fd sock(socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+-    if (!sock.ok()) abort();
++    if (!sock.ok()) { ALOGW("getsockoptTest: socket failed"); return; }
+ 
+     uint64_t reason = 0xDEADC0DEDEADBEEFuLL; // should be overwritten by getsockopt()
+     socklen_t len = sizeof(reason);
+-    if (getsockopt(sock, SOL_SOCKET, SO_ANDROID_DROP_REASON, &reason, &len) != 0) abort();
+-    if (reason != DROP_REASON_NONE) abort();
++    if (getsockopt(sock, SOL_SOCKET, SO_ANDROID_DROP_REASON, &reason, &len) != 0) { ALOGW("getsockoptTest: first getsockopt failed"); return; }
++    if (reason != DROP_REASON_NONE) { ALOGW("getsockoptTest: unexpected drop reason"); return; }
+ 
+     // This option expects an 8 byte buffer. Passing a smaller buffer (7 bytes)
+     // should trigger a size check failure in the eBPF program (netd.c).
+     len = sizeof(reason) - 1;
+     int expected = isAtLeastKernelVersion(6, 1) ? EINVAL : EPERM;
+     errno = 0;
+-    if (getsockopt(sock, SOL_SOCKET, SO_ANDROID_DROP_REASON, &reason, &len) == 0) abort();
+-    if (errno != expected) abort();
++    if (getsockopt(sock, SOL_SOCKET, SO_ANDROID_DROP_REASON, &reason, &len) == 0) { ALOGW("getsockoptTest: short getsockopt unexpectedly succeeded"); return; }
++    if (errno != expected) { ALOGW("getsockoptTest: errno %d != expected %d", errno, expected); return; }
+ }
+ 
+ static Result<void> initPrograms(const char* cg2_path) {
+@@ -114,40 +114,44 @@ static Result<void> initPrograms(const char* cg2_path) {
+     // This code was mainlined in T, so this should be trivially satisfied.
+     if (!isAtLeastT) return Error() << "S- platform is unsupported";
+ 
+-    // S requires eBPF support which was only added in 4.9, so this should be satisfied.
++    // Relaxed for legacy kernels. eBPF may be incomplete, so don't abort netd init.
+     if (!isAtLeastKernelVersion(4, 9)) {
+-        return Error() << "kernel version < 4.9.0 is unsupported";
++        ALOGW("kernel version < 4.9.0; continuing with best-effort BPF");
+     }
+ 
+     // U bumps the kernel requirement up to 4.14
+     if (isAtLeastU && !isAtLeastKernelVersion(4, 14)) {
+-        return Error() << "U+ platform with kernel version < 4.14.0 is unsupported";
++        ALOGW("U+ platform with kernel version < 4.14.0; continuing");
+     }
+ 
+     // U mandates this mount point (though it should also be the case on T)
+     if (isAtLeastU && !!strcmp(cg2_path, "/sys/fs/cgroup")) {
+-        return Error() << "U+ platform with cg2_path != /sys/fs/cgroup is unsupported";
++        ALOGW("U+ platform with cg2_path %s != /sys/fs/cgroup; continuing", cg2_path);
+     }
+ 
+     // V bumps the kernel requirement up to 4.19
+     if (isAtLeastV && !isAtLeastKernelVersion(4, 19)) {
+-        return Error() << "V+ platform with kernel version < 4.19.0 is unsupported";
++        ALOGW("V+ platform with kernel version < 4.19.0; continuing");
+     }
+ 
+     // 25Q2 bumps the kernel requirement up to 5.4
+     if (isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4)) {
+-        return Error() << "25Q2+ platform with kernel version < 5.4.0 is unsupported";
++        ALOGW("25Q2+ platform with kernel version < 5.4.0; continuing");
+     }
+ 
+     unique_fd cg_fd(open(cg2_path, O_DIRECTORY | O_RDONLY | O_CLOEXEC));
+     if (!cg_fd.ok()) return Error(errno) << "Opening cgroup dir failed";
+ 
+-    RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_ALLOWLIST_PROG_PATH));
+-    RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_DENYLIST_PROG_PATH));
+-    RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_EGRESS_PROG_PATH));
+-    RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_INGRESS_PROG_PATH));
+-    RETURN_IF_NOT_OK(attachProgramToCgroup(BPF_EGRESS_PROG_PATH, cg_fd, BPF_CGROUP_INET_EGRESS));
+-    RETURN_IF_NOT_OK(attachProgramToCgroup(BPF_INGRESS_PROG_PATH, cg_fd, BPF_CGROUP_INET_INGRESS));
++    if (auto r = checkProgramAccessible(XT_BPF_ALLOWLIST_PROG_PATH); !r.ok()) ALOGW("allowlist prog unavailable");
++    if (auto r = checkProgramAccessible(XT_BPF_DENYLIST_PROG_PATH); !r.ok()) ALOGW("denylist prog unavailable");
++    if (auto r = checkProgramAccessible(XT_BPF_EGRESS_PROG_PATH); !r.ok()) ALOGW("egress prog unavailable");
++    if (auto r = checkProgramAccessible(XT_BPF_INGRESS_PROG_PATH); !r.ok()) ALOGW("ingress prog unavailable");
++    auto tryAttach = [&cg_fd](const char* path, bpf_attach_type type) {
++        auto r = attachProgramToCgroup(path, cg_fd, type);
++        if (!r.ok()) ALOGW("attachProgramToCgroup(%s) failed; continuing", path);
++    };
++    tryAttach(BPF_EGRESS_PROG_PATH, BPF_CGROUP_INET_EGRESS);
++    tryAttach(BPF_INGRESS_PROG_PATH, BPF_CGROUP_INET_INGRESS);
+ 
+     // For the devices that support cgroup socket filter, the socket filter
+     // should be loaded successfully by bpfloader. So we attach the filter to
+@@ -155,89 +159,76 @@ static Result<void> initPrograms(const char* cg2_path) {
+     // TODO: delete the if statement once all devices should support cgroup
+     // socket filter (ie. the minimum kernel version required is 4.14).
+     if (isAtLeastKernelVersion(4, 14)) {
+-        RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_INET_CREATE_PROG_PATH,
+-                                    cg_fd, BPF_CGROUP_INET_SOCK_CREATE));
++        tryAttach(CGROUP_INET_CREATE_PROG_PATH, BPF_CGROUP_INET_SOCK_CREATE);
+     }
+ 
+     if (isAtLeastKernelVersion(5, 10)) {
+-        RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_INET_RELEASE_PROG_PATH,
+-                                    cg_fd, BPF_CGROUP_INET_SOCK_RELEASE));
++        tryAttach(CGROUP_INET_RELEASE_PROG_PATH, BPF_CGROUP_INET_SOCK_RELEASE);
+     }
+ 
+     if (isAtLeastV) {
+         // V requires 4.19+, so technically this 2nd 'if' is not required, but it
+         // doesn't hurt us to try to support AOSP forks that try to support older kernels.
+         if (isAtLeastKernelVersion(4, 19)) {
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_CONNECT4_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_INET4_CONNECT));
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_CONNECT6_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_INET6_CONNECT));
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_UDP4_RECVMSG_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_UDP4_RECVMSG));
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_UDP6_RECVMSG_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_UDP6_RECVMSG));
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_UDP4_SENDMSG_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_UDP4_SENDMSG));
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_UDP6_SENDMSG_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_UDP6_SENDMSG));
++            tryAttach(CGROUP_CONNECT4_PROG_PATH, BPF_CGROUP_INET4_CONNECT);
++            tryAttach(CGROUP_CONNECT6_PROG_PATH, BPF_CGROUP_INET6_CONNECT);
++            tryAttach(CGROUP_UDP4_RECVMSG_PROG_PATH, BPF_CGROUP_UDP4_RECVMSG);
++            tryAttach(CGROUP_UDP6_RECVMSG_PROG_PATH, BPF_CGROUP_UDP6_RECVMSG);
++            tryAttach(CGROUP_UDP4_SENDMSG_PROG_PATH, BPF_CGROUP_UDP4_SENDMSG);
++            tryAttach(CGROUP_UDP6_SENDMSG_PROG_PATH, BPF_CGROUP_UDP6_SENDMSG);
+         }
+ 
+         if (isAtLeastKernelVersion(5, 4)) {
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_GETSOCKOPT_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_GETSOCKOPT));
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_SETSOCKOPT_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_SETSOCKOPT));
++            tryAttach(CGROUP_GETSOCKOPT_PROG_PATH, BPF_CGROUP_GETSOCKOPT);
++            tryAttach(CGROUP_SETSOCKOPT_PROG_PATH, BPF_CGROUP_SETSOCKOPT);
+             getsockoptTest();
+         }
+     }
+ 
+     if (isAtLeast26Q2) {
+         if (isAtLeastKernelVersion(6, 1) && !isAtLeastKernelVersion(6, 18)) {
+-            RETURN_IF_NOT_OK(attachProgramToCgroup(L4S_OPTIONS_SOCKOPS_PROG_PATH,
+-                                        cg_fd, BPF_CGROUP_SOCK_OPS));
++            tryAttach(L4S_OPTIONS_SOCKOPS_PROG_PATH, BPF_CGROUP_SOCK_OPS);
+         }
+     }
+ 
+     if (isAtLeastKernelVersion(4, 19)) {
+-        RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_BIND4_PROG_PATH,
+-                cg_fd, BPF_CGROUP_INET4_BIND));
+-        RETURN_IF_NOT_OK(attachProgramToCgroup(CGROUP_BIND6_PROG_PATH,
+-                cg_fd, BPF_CGROUP_INET6_BIND));
++        tryAttach(CGROUP_BIND4_PROG_PATH, BPF_CGROUP_INET4_BIND);
++        tryAttach(CGROUP_BIND6_PROG_PATH, BPF_CGROUP_INET6_BIND);
+ 
+         // This should trivially pass, since we just attached up above,
+         // but BPF_PROG_QUERY is only implemented on 4.19+ kernels.
+-        if (queryProgram(cg_fd, BPF_CGROUP_INET_EGRESS) <= 0) abort();
+-        if (queryProgram(cg_fd, BPF_CGROUP_INET_INGRESS) <= 0) abort();
+-        if (queryProgram(cg_fd, BPF_CGROUP_INET_SOCK_CREATE) <= 0) abort();
+-        if (queryProgram(cg_fd, BPF_CGROUP_INET4_BIND) <= 0) abort();
+-        if (queryProgram(cg_fd, BPF_CGROUP_INET6_BIND) <= 0) abort();
++        if (queryProgram(cg_fd, BPF_CGROUP_INET_EGRESS) <= 0) ALOGW("queryProgram failed; continuing");
++        if (queryProgram(cg_fd, BPF_CGROUP_INET_INGRESS) <= 0) ALOGW("queryProgram failed; continuing");
++        if (queryProgram(cg_fd, BPF_CGROUP_INET_SOCK_CREATE) <= 0) ALOGW("queryProgram failed; continuing");
++        if (queryProgram(cg_fd, BPF_CGROUP_INET4_BIND) <= 0) ALOGW("queryProgram failed; continuing");
++        if (queryProgram(cg_fd, BPF_CGROUP_INET6_BIND) <= 0) ALOGW("queryProgram failed; continuing");
+     }
+ 
+     if (isAtLeastKernelVersion(5, 10)) {
+-        if (queryProgram(cg_fd, BPF_CGROUP_INET_SOCK_RELEASE) <= 0) abort();
++        if (queryProgram(cg_fd, BPF_CGROUP_INET_SOCK_RELEASE) <= 0) ALOGW("queryProgram failed; continuing");
+     }
+ 
+     if (isAtLeastV) {
+         // V requires 4.19+, so technically this 2nd 'if' is not required, but it
+         // doesn't hurt us to try to support AOSP forks that try to support older kernels.
+         if (isAtLeastKernelVersion(4, 19)) {
+-            if (queryProgram(cg_fd, BPF_CGROUP_INET4_CONNECT) <= 0) abort();
+-            if (queryProgram(cg_fd, BPF_CGROUP_INET6_CONNECT) <= 0) abort();
+-            if (queryProgram(cg_fd, BPF_CGROUP_UDP4_RECVMSG) <= 0) abort();
+-            if (queryProgram(cg_fd, BPF_CGROUP_UDP6_RECVMSG) <= 0) abort();
+-            if (queryProgram(cg_fd, BPF_CGROUP_UDP4_SENDMSG) <= 0) abort();
+-            if (queryProgram(cg_fd, BPF_CGROUP_UDP6_SENDMSG) <= 0) abort();
++            if (queryProgram(cg_fd, BPF_CGROUP_INET4_CONNECT) <= 0) ALOGW("queryProgram failed; continuing");
++            if (queryProgram(cg_fd, BPF_CGROUP_INET6_CONNECT) <= 0) ALOGW("queryProgram failed; continuing");
++            if (queryProgram(cg_fd, BPF_CGROUP_UDP4_RECVMSG) <= 0) ALOGW("queryProgram failed; continuing");
++            if (queryProgram(cg_fd, BPF_CGROUP_UDP6_RECVMSG) <= 0) ALOGW("queryProgram failed; continuing");
++            if (queryProgram(cg_fd, BPF_CGROUP_UDP4_SENDMSG) <= 0) ALOGW("queryProgram failed; continuing");
++            if (queryProgram(cg_fd, BPF_CGROUP_UDP6_SENDMSG) <= 0) ALOGW("queryProgram failed; continuing");
+         }
+ 
+         if (isAtLeastKernelVersion(5, 4)) {
+-            if (queryProgram(cg_fd, BPF_CGROUP_GETSOCKOPT) <= 0) abort();
+-            if (queryProgram(cg_fd, BPF_CGROUP_SETSOCKOPT) <= 0) abort();
++            if (queryProgram(cg_fd, BPF_CGROUP_GETSOCKOPT) <= 0) ALOGW("queryProgram failed; continuing");
++            if (queryProgram(cg_fd, BPF_CGROUP_SETSOCKOPT) <= 0) ALOGW("queryProgram failed; continuing");
+         }
+     }
+ 
+     if (isAtLeast26Q2) {
+         if (isAtLeastKernelVersion(6, 1) && !isAtLeastKernelVersion(6, 18)) {
+-            if (queryProgram(cg_fd, BPF_CGROUP_SOCK_OPS) <= 0) abort();
++            if (queryProgram(cg_fd, BPF_CGROUP_SOCK_OPS) <= 0) ALOGW("queryProgram failed; continuing");
+         }
+     }
+ 
+@@ -292,8 +283,8 @@ static inline void waitForBpf() {
+         // On U QPR3+ netbpfload is guaranteed to run before the platform bpfloader,
+         // so waitForProgsLoaded() implies mainlineNetBpfLoadDone().
+         if (!base::SetProperty("ctl.start", "mdnsd_netbpfload")) {
+-            ALOGE("Failed to set property ctl.start=mdnsd_netbpfload, see dmesg for reason.");
+-            abort();
++            ALOGW("Failed to set property ctl.start=mdnsd_netbpfload, continuing without BPF");
++            return;
+         }
+ 
+         ALOGI("Waiting for Networking BPF programs");
+@@ -317,8 +308,12 @@ Result<void> BpfHandler::init(const char* cg2_path) {
+     //
+     if (!isAtLeast25Q2) waitForBpf();
+ 
+-    RETURN_IF_NOT_OK(initPrograms(cg2_path));
+-    RETURN_IF_NOT_OK(initMaps());
++    if (auto r = initPrograms(cg2_path); !r.ok()) {
++        ALOGW("initPrograms failed (%s); continuing without BPF programs", r.error().message().c_str());
++    }
++    if (auto r = initMaps(); !r.ok()) {
++        ALOGW("initMaps failed (%s); continuing", r.error().message().c_str());
++    }
+ 
+     if (isAtLeast25Q2) {
+         struct rlimit limit = {
+@@ -466,40 +461,53 @@ static void mapLockTest(void) {
+     // The maps must be R/W, and as yet unopened (or more specifically not yet lock'ed).
+     const char * const m1 = BPF_NETD_PATH "map_netd_lock_array_test_map";
+     const char * const m2 = BPF_NETD_PATH "map_netd_lock_hash_test_map";
+-
+-    unique_fd fd0(bpf::mapRetrieveExclusiveRW(m1)); if (!fd0.ok()) abort();  // grabs exclusive lock
+-
+-    unique_fd fd1(bpf::mapRetrieveExclusiveRW(m2)); if (!fd1.ok()) abort();  // no conflict with fd0
+-    unique_fd fd2(bpf::mapRetrieveExclusiveRW(m2)); if ( fd2.ok()) abort();  // busy due to fd1
+-    unique_fd fd3(bpf::mapRetrieveRO(m2));          if (!fd3.ok()) abort();  // no lock taken
+-    unique_fd fd4(bpf::mapRetrieveRW(m2));          if ( fd4.ok()) abort();  // busy due to fd1
+-    fd1.reset();  // releases exclusive lock
+-    unique_fd fd5(bpf::mapRetrieveRO(m2));          if (!fd5.ok()) abort();  // no lock taken
+-    unique_fd fd6(bpf::mapRetrieveRW(m2));          if (!fd6.ok()) abort();  // now ok
+-    unique_fd fd7(bpf::mapRetrieveRO(m2));          if (!fd7.ok()) abort();  // no lock taken
+-    unique_fd fd8(bpf::mapRetrieveExclusiveRW(m2)); if ( fd8.ok()) abort();  // busy due to fd6
+-
+-    fd0.reset();  // releases exclusive lock
+-    unique_fd fd9(bpf::mapRetrieveWO(m1));          if (!fd9.ok()) abort();  // grabs exclusive lock
++    unique_fd fd0(bpf::mapRetrieveExclusiveRW(m1));
++    if (!fd0.ok()) { ALOGW("mapLockTest: %s unavailable", m1); return; }
++    unique_fd fd1(bpf::mapRetrieveExclusiveRW(m2));
++    if (!fd1.ok()) { ALOGW("mapLockTest: %s unavailable", m2); return; }
++    unique_fd fd2(bpf::mapRetrieveExclusiveRW(m2));
++    if (fd2.ok()) ALOGW("mapLockTest: expected second exclusive lock to fail");
++    unique_fd fd3(bpf::mapRetrieveRO(m2));
++    if (!fd3.ok()) ALOGW("mapLockTest: RO open failed");
++    unique_fd fd4(bpf::mapRetrieveRW(m2));
++    if (fd4.ok()) ALOGW("mapLockTest: expected RW open to fail while exclusive locked");
++    fd1.reset();
++    unique_fd fd5(bpf::mapRetrieveRO(m2));
++    if (!fd5.ok()) ALOGW("mapLockTest: RO open after unlock failed");
++    unique_fd fd6(bpf::mapRetrieveRW(m2));
++    if (!fd6.ok()) ALOGW("mapLockTest: RW open after unlock failed");
++    unique_fd fd7(bpf::mapRetrieveRO(m2));
++    if (!fd7.ok()) ALOGW("mapLockTest: RO open failed");
++    unique_fd fd8(bpf::mapRetrieveExclusiveRW(m2));
++    if (fd8.ok()) ALOGW("mapLockTest: expected exclusive lock to fail while RW open");
++    fd0.reset();
++    unique_fd fd9(bpf::mapRetrieveWO(m1));
++    if (!fd9.ok()) ALOGW("mapLockTest: WO open failed");
+ }
+-
+ Result<void> BpfHandler::initMaps() {
+     // bpfLock() requires bpfGetFdMapId which is only available on 4.14+ kernels.
+     if (bpf::lockingEnabled && isAtLeastKernelVersion(4, 14)) mapLockTest();
+ 
+-    RETURN_IF_NOT_OK(mStatsMapA.init(STATS_MAP_A_PATH));
+-    RETURN_IF_NOT_OK(mStatsMapB.init(STATS_MAP_B_PATH));
+-    RETURN_IF_NOT_OK(mConfigurationMap.init(CONFIGURATION_MAP_PATH));
+-    RETURN_IF_NOT_OK(mUidMigrationEnabledMap.init(UID_MIGRATION_ENABLED_MAP_PATH));
+-    RETURN_IF_NOT_OK(mUidPermissionChunkMap.init(UID_PERMISSION_CHUNK_MAP_PATH));
+-    RETURN_IF_NOT_OK(mUidPermissionMap.init(UID_PERMISSION_MAP_PATH));
+-    RETURN_IF_NOT_OK(mNetdPidMap.init(NETD_PID_MAP_PATH));
+-    // initialized last so mCookieTagMap.isValid() implies everything else is valid too
+-    RETURN_IF_NOT_OK(mCookieTagMap.init(COOKIE_TAG_MAP_PATH));
++    auto initMap = [](auto& map, const char* path, const char* name) {
++        if (auto r = map.init(path); !r.ok()) {
++            ALOGW("Failed to init %s (%s); continuing", name, r.error().message().c_str());
++        }
++    };
++    initMap(mStatsMapA, STATS_MAP_A_PATH, "mStatsMapA");
++    initMap(mStatsMapB, STATS_MAP_B_PATH, "mStatsMapB");
++    initMap(mConfigurationMap, CONFIGURATION_MAP_PATH, "mConfigurationMap");
++    initMap(mUidMigrationEnabledMap, UID_MIGRATION_ENABLED_MAP_PATH, "mUidMigrationEnabledMap");
++    initMap(mUidPermissionChunkMap, UID_PERMISSION_CHUNK_MAP_PATH, "mUidPermissionChunkMap");
++    initMap(mUidPermissionMap, UID_PERMISSION_MAP_PATH, "mUidPermissionMap");
++    initMap(mNetdPidMap, NETD_PID_MAP_PATH, "mNetdPidMap");
++    // initialized last so mCookieTagMap.isOk() implies everything else is valid too
++    initMap(mCookieTagMap, COOKIE_TAG_MAP_PATH, "mCookieTagMap");
+ 
+     const uint32_t zero = 0;
+     const uint32_t my_pid = getpid();
+-    RETURN_IF_NOT_OK(mNetdPidMap.writeValue(zero, my_pid, BPF_ANY));
++    if (auto r = mNetdPidMap.writeValue(zero, my_pid, BPF_ANY); !r.ok()) {
++        ALOGW("Failed to write netd pid map (%s); continuing", r.error().message().c_str());
++    }
+ 
+     return {};
+ }
+-- 
+2.43.0
+

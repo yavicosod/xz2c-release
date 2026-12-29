@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Wed, 23 Dec 2026 09:10:27 +0000
+Subject: [PATCH] Camera2Client: Initialize the surface IDs
+
+mPreviewViewSurfaceID and mVideoSurfaceID have no initial value. When a
+client switches the camera, the new Camera2Client can get the memory of
+the one that was just destroyed, with the ID of the old window still in
+it. An app that uses one SurfaceView for both cameras passes the same
+window again, so setPreviewWindowL() returns early with "New window is
+same as old window". The window is never set, the client stays in
+WAITING_FOR_PREVIEW_WINDOW and the last frame of the previous camera
+stays on the screen.
+
+The binders that these IDs replaced started as null. Start the IDs at 0,
+which is also the value for "no window".
+
+Test: Open Camera with the original camera API, switch between the front
+      and the back camera several times
+Assisted-by: LLM
+Change-Id: I0251ecde320b8e7ff34bd7f03834b45c5e18f3df
+---
+ services/camera/libcameraservice/api1/Camera2Client.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/services/camera/libcameraservice/api1/Camera2Client.h b/services/camera/libcameraservice/api1/Camera2Client.h
+index 07ce7d6f2a..0c4bcc545a 100644
+--- a/services/camera/libcameraservice/api1/Camera2Client.h
++++ b/services/camera/libcameraservice/api1/Camera2Client.h
+@@ -223,8 +223,8 @@ private:
+     /* Preview/Recording related members */
+ 
+ #if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+-    uint64_t mPreviewViewSurfaceID;
+-    uint64_t mVideoSurfaceID;
++    uint64_t mPreviewViewSurfaceID = 0;
++    uint64_t mVideoSurfaceID = 0;
+ #else
+     sp<IBinder> mPreviewSurface;
+     sp<IBinder> mVideoSurface;
+-- 
+2.43.0
+

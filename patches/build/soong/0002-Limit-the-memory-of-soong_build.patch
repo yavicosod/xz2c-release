@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Android Builder <builder@localhost>
+Date: Tue, 22 Dec 2026 22:00:36 +0000
+Subject: [PATCH 2/2] Limit the memory of soong_build
+
+Set a default GOMEMLIMIT of 20 GiB, so that the build fits in 16 GB of
+memory plus swap. SOONG_GOMEMLIMIT overrides it.
+
+A similar open change: https://review.lineageos.org/c/520318
+
+This was in the port before the commits were split. Its author is not known.
+
+Change-Id: I02a020c7d3f6ad42c7e424a963e9c96d0c36cb0b
+---
+ ui/build/soong.go | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/ui/build/soong.go b/ui/build/soong.go
+index 4521b4abe..d8b1bd0a6 100644
+--- a/ui/build/soong.go
++++ b/ui/build/soong.go
+@@ -215,6 +215,12 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
+ 
+ 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
+ 	invocationEnv := make(map[string]string)
++	// Keep soong_build within the memory available in WSL builds.
++	if limit := os.Getenv("SOONG_GOMEMLIMIT"); limit != "" {
++		invocationEnv["GOMEMLIMIT"] = limit
++	} else {
++		invocationEnv["GOMEMLIMIT"] = "20GiB"
++	}
+ 	if pb.debugPort != "" {
+ 		//debug mode
+ 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,
+-- 
+2.43.0
+
