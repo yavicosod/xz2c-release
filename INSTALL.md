@@ -8,7 +8,7 @@ For the **Sony Xperia XZ2 Compact (H8314, H8324) only**.
 
 ## You need
 
-- A phone with an **unlocked bootloader**. Sony explains how on its [unlock page](https://opendevices.sony.net/aosp-on-xperia-open-devices/get-started/unlock-bootloader/). Dial `*#*#7378423#*#*`, then open Service info > Configuration: it must say `Bootloader unlock allowed: Yes`. Unlocking erases the phone.
+- A phone with an **unlocked bootloader**. Sony explains how on its [unlock page](https://opendevices.sony.net/aosp-on-xperia-open-devices/get-started/unlock-bootloader/). Dial `*#*#7378423#*#*`, then open Service info > Configuration: it must say `Bootloader unlock allowed: Yes`. Unlocking erases the phone. **Sony's method also deletes your DRM keys.** To keep them, use [xperable](https://github.com/j4nn/xperable) instead. Read its instructions first: it needs certain firmware versions. Back up your keys before you continue.
 - The last Sony firmware, **Android 10**, installed at least once before. If you already run LineageOS 17.1 or newer, you have it.
 - A computer with `adb` and `fastboot` ([platform-tools](https://developer.android.com/tools/releases/platform-tools)) and a USB cable.
 - A charged battery, 50 % or more.

@@ -2,7 +2,7 @@
 
 An unofficial build for the Xperia XZ2 Compact (H8314, H8324), and everything needed to build it yourself from the official LineageOS source.
 
-> **This port was developed with Claude, an AI model by Anthropic.** Claude wrote most of the code changes made for this port, the commit messages and these guides, directed by a person who tested the result on a real phone. Changes taken from other developers carry their names. Nobody else has reviewed the code. Keep that in mind when you decide whether to use it.
+> **This port was developed with Claude Code.** Claude wrote most of the code changes made for this port, the commit messages and these guides, directed by a person who tested the result on a real phone. Changes taken from other developers carry their names. Nobody else has reviewed the code. Keep that in mind when you decide whether to use it.
 
 | I want to | Read |
 |---|---|
@@ -14,6 +14,44 @@ An unofficial build for the Xperia XZ2 Compact (H8314, H8324), and everything ne
 This build is not made, checked or supported by LineageOS, Anthropic or Sony. Do not ask them for help. You install it at your own risk: unlocking and flashing erases the phone and can make it unusable.
 
 The official LineageOS version for this phone is [22.2](https://wiki.lineageos.org/devices/xz2c/). If you need a phone you can rely on, use that one.
+
+## Flashing, short version
+
+For the XZ2 Compact (H8314, H8324) only.
+
+> **The first install erases everything on the phone.** Copy what you need to a computer first.
+
+> **Unlocking the bootloader with [Sony's official method](https://opendevices.sony.net/aosp-on-xperia-open-devices/get-started/unlock-bootloader/) deletes your DRM keys.** To keep them, use [xperable](https://github.com/j4nn/xperable). Read its instructions first: it needs certain firmware versions. Back up your keys before you continue.
+
+You need a computer with `adb` and `fastboot` ([platform-tools](https://developer.android.com/tools/releases/platform-tools)), a USB cable, and a phone with an unlocked bootloader that has had Sony's Android 10 firmware. Download the files from the [release page](https://github.com/yavicosod/xz2c-release/releases/latest).
+
+1. **Start fastboot mode.** Turn the phone off. Hold **Volume Up** and plug in the cable. The light turns blue.
+2. **Flash the recovery and kernel:**
+
+   ```
+   fastboot flash dtbo dtbo.img
+   fastboot flash vbmeta vbmeta.img
+   fastboot flash boot boot.img
+   ```
+3. **Start the recovery.** Unplug the cable, then hold **Volume Down + Power**.
+4. **Copy the firmware to the second slot.** Once per phone: skip it if you did it for an earlier LineageOS version. Without it, the phone may not start. Download [copy-partitions-20261011-signed.zip](https://mirrorbits.lineageos.org/tools/copy-partitions-20261011-signed.zip). On the phone, choose **Apply update > Apply from ADB**, then:
+
+   ```
+   adb -d sideload copy-partitions-20261011-signed.zip
+   ```
+   Then choose **Advanced > Reboot to recovery**.
+5. **Erase the data.** Choose **Factory reset > Format data / factory reset**.
+6. **Install the ROM.** Choose **Apply update > Apply from ADB**, then:
+
+   ```
+   adb -d sideload lineage-24.0-20261225-UNOFFICIAL-apollo.zip
+   ```
+   The computer may stop at 47 %. That is normal: the phone must say `Install completed with status 0`.
+7. Choose **Reboot system now**. The first start takes a few minutes.
+
+**To update later,** without losing data: turn on USB debugging, run `adb -d reboot sideload`, then `adb -d sideload` with the new file.
+
+Details, checksums and help with errors: [full installation guide](INSTALL.md).
 
 ## The name "apollo"
 
