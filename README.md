@@ -44,7 +44,7 @@ You need a computer with `adb` and `fastboot` ([platform-tools](https://develope
 6. **Install the ROM.** Choose **Apply update > Apply from ADB**, then:
 
    ```
-   adb -d sideload lineage-24.0-20261225-UNOFFICIAL-apollo.zip
+   adb -d sideload lineage-24.0-20261229-UNOFFICIAL-apollo.zip
    ```
    The computer may stop at 47 %. That is normal: the phone must say `Install completed with status 0`.
 7. Choose **Reboot system now**. The first start takes a few minutes.

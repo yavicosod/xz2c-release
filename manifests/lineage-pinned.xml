@@ -1281,9 +1281,9 @@
     <copyfile src="lk_inc.mk" dest="lk_inc.mk" />
   </project>
   <contactinfo bugurl="go/repo-bug" />
-  <project path="device/sony/apollo" name="android_device_sony_apollo" remote="xz2c" revision="19cd397f20a7c5df3f4a08968bbe2e22fb5d311a" upstream="lineage-24.0-xz2c" />
+  <project path="device/sony/apollo" name="android_device_sony_apollo" remote="xz2c" revision="f5b16379d6cc81ea03fd8d2bf051a57a0290cf96" upstream="lineage-24.0-xz2c" />
   <project path="device/sony/tama-common" name="android_device_sony_tama-common" remote="xz2c" revision="0f8f01b438ad66f287705c856f651b912901b0ed" upstream="lineage-24.0-xz2c" />
-  <project path="kernel/sony/sdm845" name="android_kernel_sony_sdm845" remote="xz2c" revision="30fde0a2a2606986298eb2c281431f5d4afe44ef" upstream="lineage-24.0-xz2c" clone-depth="1" />
+  <project path="kernel/sony/sdm845" name="android_kernel_sony_sdm845" remote="xz2c" revision="32dee82bbf713cbcc2613650855d2528b017170d" upstream="lineage-24.0-xz2c" clone-depth="1" />
   <project path="vendor/sony/apollo" name="proprietary_vendor_sony_apollo" remote="xz2c" revision="d1d42a15132c633745a3e2765cc328cf0813365c" upstream="lineage-24.0-xz2c" clone-depth="1" />
   <project path="vendor/sony/tama-common" name="proprietary_vendor_sony_tama-common" remote="xz2c" revision="09b3f37c959e9979cfa56f0d8c4e4c27def8a7b0" upstream="lineage-24.0-xz2c" clone-depth="1" />
   <project path="hardware/sony/SonyOpenTelephony" name="LineageOS/android_hardware_sony_SonyOpenTelephony" remote="github" revision="15e0eb0f33933a26c777d4d4212f1b7c410bd351" />

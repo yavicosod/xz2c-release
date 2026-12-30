@@ -15,6 +15,7 @@ Based on commit `7395de4e041e`.
 | apollo: Use the tama_apollo defconfig |  | *unknown* |
 | apollo: Add the NXP NFC configuration |  | this port |
 | apollo: Allocate GraphicBuffer through libui for the camera blob | libsomc_chokoballpal allocates the object with the size it had when it was built. Redirect the allocation to the tama-common shim. | this port |
+| apollo: Set the position of the power button | The lock and unlock animations started about 25 mm above the button. | this port |
 
 ### `device/sony/tama-common`
 
@@ -63,6 +64,10 @@ Based on commit `577ceafb6e61`.
 | arm64: configs: apollo: Disable the compat vDSO |  | *unknown* |
 | arm64: configs: apollo: Optimize for performance | Build with -O2 instead of -Os and turn off Polly. | this port |
 | input: clearpad: Report BTN_TOUCH | Recovery needs it to see that a finger was lifted. Without it, taps do nothing. LineageOS 22.2 reports it as well. | this port |
+| misc: tcs3490: Do not disable vdd twice on camera close | The color sensor shares a supply with the cameras and was switched off a second time, which logged a kernel warning. | this port |
+| leds: qpnp-wled: Keep the minimum level after scaling | At the lowest brightness the level was rounded down to 0. The backlight went off instead of dim, and the chip reported about 140 faults per second. | this port |
+| input: clearpad: Do not suspend twice on screen off | The touch controller was put to sleep twice each time the screen went off. | this port |
+| regulator: qpnp-labibb: Enable the IBB interrupt after LAB is set up | The interrupt of the display supply fired before its driver was ready, which logged a kernel warning at every start. | this port |
 
 ### `vendor/sony/apollo`
 
